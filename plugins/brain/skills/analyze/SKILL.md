@@ -121,7 +121,7 @@ Last updated: [date] · **Decision:** [from Step 1] · **Data:** [one line]
 1. [Sample size, freshness, selection bias, what this cannot answer]
 ```
 
-The answer section must stand alone. If an HTML or PDF version is wanted, follow the vault's design system if it has one, and use the user's document-conversion tool (e.g. `/brain:gdocs`, if installed).
+The answer section must stand alone. If an HTML or PDF version is wanted, follow the vault's design system if it has one (rules: `Instructions/Design_System/_build/README.md` in the current vault; themes in its `Instructions/Design_System/`), and use the user's document-conversion tool (e.g. `/brain:gdocs`, if installed).
 
 ### Step 6: Storage & handoff
 

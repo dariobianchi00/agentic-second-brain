@@ -9,7 +9,7 @@ argument-hint: [name|scope|all]
 
 You audit the agent workspace and say what to fix first. You **never change a file**. The owning agent does the fixing; you hand the principal the exact command to start it.
 
-Thresholds below mirror the master conventions (`agents/CONVENTIONS.md` § Tracker Hygiene, § Memory, § Baseline Consolidation). Do not read the master for this; the numbers are here.
+Thresholds below mirror the master conventions (`agents/CONVENTIONS.md` § Tracker Hygiene, § Memory). Do not read the master for this; the numbers are here.
 
 ## Workspace Detection
 
@@ -51,11 +51,11 @@ Always name the **single biggest file** and its share. That is the fix.
 
 ### C. Memory
 
-- ❌ more than 5 files in `memory/standing/` or more than 10 in `memory/sessions/` (consolidation is overdue: master § Baseline Consolidation).
+- ❌ more than 5 files in `memory/standing/` or more than 10 in `memory/sessions/` (consolidation is overdue: master § Memory, consolidation trigger).
 - ❌ any single file in `memory/standing/` > 15 KB (consolidate: situational rules and exact detail move to the agent's `reference/` with pointers; data dumps move to `work/` or `knowledge/` with a one-page summary).
 - ⚠️ `MEMORY.md` > 6 KB.
 - ⚠️ `MEMORY.md` links (`[[name]]` or `memory/...` paths) that match no file in `memory/**` (grep the names, glob for them).
-- If `reference/` exists (agent-level, not the framework's): ⚠️ a file in it has no line under `## Reference` in `MEMORY.md` containing `Read when`; ⚠️ a `reference §N` / `<file> §N` pointer in `memory/standing/` whose file has no heading starting `## N.` (grep the pointers, then the headings). Reference files are not counted in startup cost and have no size limit.
+- If `reference/` exists (agent-level, not the framework's): ⚠️ a file in it has no line under `## Reference` in `MEMORY.md` containing `Read when` — unless that section has a `Read when` line pointing at `reference/README.md`: then check that every other file in `reference/` is named in the README with a `Read when` trigger (a PDF or other attachment may instead be named under the note it belongs to); ⚠️ a `reference §N` / `<file> §N` pointer in `memory/standing/` whose file has no heading starting `## N.` (grep the pointers, then the headings). Reference files are not counted in startup cost and have no size limit.
 - ⚠️ newest file in `memory/sessions/` older than the tracker's `Last reviewed` date by more than 7 days (sessions ran without a memory entry).
 
 ### D. Files and wiring
@@ -63,7 +63,7 @@ Always name the **single biggest file** and its share. That is the fix.
 - ❌ any of these missing: `role.md`, `soul.md`, `name.md`, `autonomy.md`, `tools.md`, `actions.md`, `context.md`, `MEMORY.md`, `memory/standing/`, `memory/sessions/`.
 - ❌ a path under `## Startup Context` in `context.md` that does not exist. Skip placeholder bullets such as `(none yet …)`. ⚠️ a bullet there that is not a workspace path at all (a URL, a wiki page name, prose): the agent cannot load it at startup; move it to the body of `context.md`.
 - ⚠️ a path under `## Startup Context` points into the agent's `reference/` (reference files are read on demand, never at startup).
-- ⚠️ `memory/scheduled/inbox.md` exists and has `UNPROCESSED` entries (count them). Count only entry headings (`### <timestamp> — <task> — UNPROCESSED` with a real date); the file's format header mentions the word too, and that is not an entry.
+- ⚠️ `memory/scheduled/inbox.md` exists and has `UNPROCESSED` entries (count them). Count only entry headings with a real date, in either format: `### <timestamp> — <task> — UNPROCESSED` (scheduled ticks) or `## UNPROCESSED — <date> — <sender> — <what>` (cross-workspace senders and `agent-handoff`); the file's format header mentions the word too, and that is not an entry.
 - ⚠️ `peer/` has more than 10 files (fix: tracker cleanup archives them; `peer/archive/` is not counted), or any file with `status: open` older than 7 days (an exchange that failed or a handover nobody picked up; if the file already holds a reply, only its status is stale). Name the `needs-principal` files: they wait on the principal.
 - ⚠️ a playbook (`playbooks/*.md`) has no `## Trigger` section. ℹ️ `playbooks/` is empty (normal for a new agent; mention once, no fix needed).
 - ℹ️ active agent whose `Last reviewed` is > 60 days old: suggest retiring it (`status: retired` in `context.md`).

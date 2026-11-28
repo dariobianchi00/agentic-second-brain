@@ -22,6 +22,10 @@ Read `agents/scheduled-tasks.md`. If the file cannot be read, abort immediately.
 
 The gate (`agents/scheduler/tick.sh` → `gate.py`) already decided at least one task is due and named it in your prompt. Re-check with the rules below anyway — the register is the source of truth, and a task the gate named that has since run must be skipped. **Execute only tasks the gate named.** Never run a task the gate did not name: the gate also enforces the retry cap (a slot that failed 3 times is held until its next slot) and the `Only if:` preconditions, neither of which is visible in the register alone.
 
+**Wake:** if your prompt says `WAKE: <Agent> was woken`, the named handoff pickup is due now even though its schedule slot is not (another agent handed it work and woke it); skip only the schedule/`Last run` check for it, never its `Only if`, scope or NEVER rules. Run only that task.
+
+**Catch-up slots:** the gate looks back up to 7 days for a missed slot, so it may name a task on a day its schedule does not list (a Friday 19:00 slot caught up on Sunday). That task **is due**: do not skip it because today's calendar fields do not match. Skip it only if `Last run` is at or after its most recent slot. The calendar rules below describe how that slot is found; they are not a second gate.
+
 For each task in the register:
 - Skip if **Enabled** is `false`
 - Parse the **Schedule** cron expression (`M H DoM Mon DoW`)

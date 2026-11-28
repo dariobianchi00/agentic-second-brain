@@ -43,10 +43,14 @@ Confirm today's date with `date`. Read the caller's state file (the profile name
 ## Step 2 — Discover (only the sources the profile lists)
 
 **Gemini notes (Drive)** — only if the profile lists it. Read Drive through the `gdrive` CLI — not Gmail (OAuth tokens on some Workspace accounts expire within days) and not a local Drive sync folder (sync can silently stop for weeks).
+`gdrive` has one machine-wide current account that other sessions can switch, so pin the profile's account first and put the previous one back when done — never assume it (a run on the wrong account reads the wrong notes and reports nothing new):
 ```bash
+prev=$(gdrive account current); gdrive account switch <profile account>
 gdrive files list \
   --query "name contains 'Notes by Gemini' and createdTime > 'YYYY-MM-DDT00:00:00'" \
   --order-by "createdTime desc" --max 50
+# … exports (Step 3) run on the same account; then:
+gdrive account switch "$prev"
 ```
 One query finds owned and shared docs — do not filter on `sharedWithMe`. Drop `shortcut` rows and `Recording` files; collapse duplicates by title + date.
 

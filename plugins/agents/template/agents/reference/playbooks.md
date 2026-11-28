@@ -112,3 +112,36 @@ During session end, if a playbook was executed:
 - Note it in the session memory ("Executed: weekly-report playbook")
 - Update the playbook's changelog if the steps deviated or the mode needs adjustment
 - If the agent improvised a multi-step procedure that wasn't a playbook, flag it: "Candidate for new playbook: <description>"
+
+### Playbooks vs Skills vs Actions
+
+| Concept | What it is | Example |
+|---------|-----------|---------|
+| **Skill** | Atomic recipe — how to do one thing | `/recall` searches memories |
+| **Playbook** | Composed procedure — when and how to execute a multi-step task | Weekly report: gather data → generate report → publish → email |
+| **Action** | Tracked work item — a specific instance of something to do | "#12: Publish W18 report" |
+
+A playbook may invoke one or more skills. An action may reference a playbook ("run the weekly report playbook"). Skills don't know about playbooks; playbooks orchestrate skills.
+
+### Execution Modes
+
+Every playbook declares an execution mode that defines the human involvement pattern. Modes are ordered by decreasing agent independence.
+
+| Mode | Label | Agent does | Human does | Use when |
+|------|-------|-----------|------------|----------|
+| **P1** | **Autopilot** | Executes end-to-end, reports output at session close | Reviews output (no approval gate) | Path is deterministic, low-stakes, agent has done it before |
+| **P2** | **Maker-Checker** | Executes up to defined review gates, then pauses | Approves or redirects at each gate before agent continues | Output is consequential — external-facing, financial, legal |
+| **P3** | **Exception-Based** | Executes independently, escalates when stuck | Unblocks on escalation, agent resumes | Path is mostly known but has foreseeable gaps |
+| **P4** | **Paired** | Handles research, drafting, data work | Provides judgment, strategy, or content the agent can't | Task structurally requires both agent and human contributions |
+
+#### Relationship to Autonomy
+
+Autonomy levels (L1–L5) govern **individual actions** — can the agent send this email without asking? Execution modes govern **composed workflows** — does this multi-step process need human checkpoints?
+
+An agent with L5 authority on every action in a playbook may still run it as P2 Maker-Checker because the combined output is consequential. The two systems are orthogonal:
+- Autonomy doesn't override playbook execution mode
+- Playbook execution mode doesn't restrict autonomy on actions outside the playbook
+
+#### Mode Promotion
+
+Like autonomy, execution modes can be promoted. If a P2 playbook runs successfully three times with no substantive changes at the review gate, consider promoting it to P1. Record the change in the playbook's changelog.

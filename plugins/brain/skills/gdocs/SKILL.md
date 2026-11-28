@@ -175,7 +175,7 @@ Multiple filepaths are supported in one invocation — process each file through
 
 1. **Read the source markdown file.**
 
-2. **Pick the entity theme** (optional vault design system, e.g. `Instructions/Design_System/<entity>/theme.css`) from the source path using the `Themes` mapping in the config block, unless the user names an entity:
+2. **Pick the entity theme** (optional vault design system, e.g. `Instructions/Design_System/<entity>/theme.css`) from the source path using the `Themes` mapping in the config block, unless the user names an entity. **If that entity's folder isn't in this vault, stop and say so — never fall back to another theme** (a vault holds only its own entities; rules: `Instructions/Design_System/_build/README.md` if the vault keeps the deck skill's design-system README there):
    - path matches a configured mapping → that `theme.css`
    - user names an entity that has a theme folder → that folder's `theme.css`
    - anything else (personal notes, knowledge, no entity, no design system) → **Neutral fallback CSS** below

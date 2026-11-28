@@ -80,6 +80,16 @@ class Hook(unittest.TestCase):
         self.assertNotIn("lapsed", out)
         self.assertEqual(self.run_hook("again"), "")                    # no repeat every prompt
 
+    def test_cwd_inside_agent_folder_still_notifies(self):
+        # The agent had cd'd into its own folder; the hook looked for
+        # Agents/CONVENTIONS.md in cwd only and stayed silent for one prompt.
+        self.inbox("Work/alex", "## UNPROCESSED — 2026-10-22 20:00 slot · seeded\n")
+        self.assertEqual(self.run_hook("/agents:start alex"), "")
+        self.write("Agents/Work/alex/memory/scheduled/inbox.md",
+                   "## UNPROCESSED — 2026-10-23 13:39 — messages — alert\n", "a")
+        sub = os.path.join(self.ws, "Agents", "Work", "alex")
+        self.assertIn("[inbox] alex: 1 new — 2026-10-23 13:39", self.run_hook("why no alert?", cwd=sub))
+
     def test_command_name_form_in_prompt(self):
         self.inbox("Work/alex", "## UNPROCESSED — a · b\n")
         p = "<command-name>/agents:start</command-name>\n<command-args>Alex</command-args>"

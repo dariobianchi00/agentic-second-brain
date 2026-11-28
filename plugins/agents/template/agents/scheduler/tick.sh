@@ -50,6 +50,11 @@
 # Usage: bash agents/scheduler/tick.sh              # normal tick
 #        bash agents/scheduler/tick.sh --dry-run    # print what is due + wake state, never call the harness
 #        bash agents/scheduler/tick.sh --wake-check # print the wake probe result only (no gate, no log)
+#        bash agents/scheduler/tick.sh --wake <Agent>  # run <agent>-handoff-pickup now (wake.sh calls it)
+#
+# Wake an agent (not the DarkWake probe above): gate.py --wake names the pickup when it
+# is enabled and its Only if holds (max 3 wakes per agent per day). A task whose run is
+# still going is never started twice.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -76,6 +81,9 @@ cd "$WORKSPACE"
 
 DRY_RUN=false
 [[ "${1:-}" == "--dry-run" ]] && DRY_RUN=true
+WAKE_AGENT=""
+[[ "${1:-}" == "--wake" ]] && WAKE_AGENT="${2:?usage: tick.sh --wake <Agent>}"
+running() { pgrep -f "found these tasks due now: (.*[ ,])?$1[ ,.]" >/dev/null 2>&1; }
 
 # Wake probe. Sets WAKE_REASON. Returns 0 = fully awake, 1 = DarkWake, 2 = probe error.
 WAKE_REASON=""
@@ -107,7 +115,15 @@ fi
 # nvm: launchd/systemd/cron start with a bare PATH; npx-based MCP servers need node.
 export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
 # shellcheck disable=SC1091
-[[ -s "$NVM_DIR/nvm.sh" ]] && . "$NVM_DIR/nvm.sh" >/dev/null 2>&1 || true
+# --no-use + the newest installed node: nvm's default alias never decides (an `lts/*` alias
+# that moves to an LTS that is not installed makes nvm.sh return 3, and under `set -e`
+# every tick would die before logging).
+if [[ -s "$NVM_DIR/nvm.sh" ]]; then
+  set +eu
+  . "$NVM_DIR/nvm.sh" --no-use >/dev/null 2>&1
+  nvm use --silent node >/dev/null 2>&1
+  set -eu
+fi
 
 if ! command -v python3 >/dev/null; then
   echo "$(date '+%Y-%m-%d %H:%M') gate: python3 missing, cannot evaluate register" >> "$LOGS_DIR/cron.log"
@@ -118,8 +134,21 @@ TICK_STARTED="$(date '+%Y-%m-%dT%H:%M:%S%z' | sed -E 's/([0-9]{2})([0-9]{2})$/\1
 export SCHED_TICK_STARTED="$TICK_STARTED"
 export SCHED_TICK_ID="${TICK_STARTED}-$$"  # tags run records written during this tick
 # gate and postrun share one "now", so both see the same slot
-DUE="$(python3 "$SCRIPT_DIR/gate.py" "$REGISTER" "$TICK_STARTED")" || rc=$?
-rc=${rc:-0}
+if [[ -n "$WAKE_AGENT" ]]; then
+  DUE="$(python3 "$SCRIPT_DIR/gate.py" "$REGISTER" --wake "$WAKE_AGENT" "$TICK_STARTED" 2>"$LOGS_DIR/.wake.err")" || rc=$?
+  rc=${rc:-0}
+  if [[ $rc -eq 3 || $rc -eq 4 ]]; then
+    echo "$(date '+%Y-%m-%d %H:%M') wake: $WAKE_AGENT refused: $(cat "$LOGS_DIR/.wake.err")" >> "$LOGS_DIR/cron.log"; cat "$LOGS_DIR/.wake.err"; exit $rc
+  fi
+  [[ -z "$DUE" ]] && { echo "$(date '+%Y-%m-%d %H:%M') wake: $WAKE_AGENT has nothing open to pick up" >> "$LOGS_DIR/cron.log"; echo "nothing open for $WAKE_AGENT to pick up"; exit 0; }
+  running "$DUE" && { echo "$(date '+%Y-%m-%d %H:%M') wake: $DUE already running" >> "$LOGS_DIR/cron.log"; echo "$DUE is already running"; exit 0; }
+else
+  DUE="$(python3 "$SCRIPT_DIR/gate.py" "$REGISTER" "$TICK_STARTED")" || rc=$?
+  rc=${rc:-0}
+  KEEP=""
+  for t in $DUE; do running "$t" && echo "$(date '+%Y-%m-%d %H:%M') gate: $t still running, skipped" >> "$LOGS_DIR/cron.log" || KEEP="$KEEP $t"; done
+  DUE="${KEEP# }"
+fi
 if [[ $rc -eq 2 ]]; then
   echo "$(date '+%Y-%m-%d %H:%M') gate: no register at agents/scheduled-tasks.md" >> "$LOGS_DIR/cron.log"
   exit 0
@@ -190,6 +219,7 @@ find_bin() {
 }
 
 PROMPT="Read agents/scheduler/prompt.md and follow its instructions exactly. The gate script found these tasks due now: $DUE. Verify against the register, then execute only due tasks."
+[[ -n "$WAKE_AGENT" ]] && PROMPT="$PROMPT WAKE: $WAKE_AGENT was woken by another agent (prompt.md § Wake): $DUE is due now even though its schedule slot is not."
 
 if [[ -n "${AGENT_HARNESS_CMD:-}" ]]; then
   read -r -a CMD <<< "$AGENT_HARNESS_CMD"

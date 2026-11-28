@@ -1,6 +1,7 @@
 """Cheap scheduler gate (no Claude). Prints the ids of enabled tasks due now, space-separated.
 
 Usage: gate.py <register> [<ISO now>] [--state <attempts.json>]
+       gate.py <register> --wake <Agent> [<ISO now>]
   exit 2 = register missing.
 A task is due once per scheduled slot: the most recent slot <= now within a 7-day
 look-back, unless `Last run` is at/after that slot.
@@ -20,6 +21,18 @@ Importable: runrecord.py uses parse_tasks / task_slot / load_state.
   `<agent>/` or `<scope>/<agent>/` next to the register (case-insensitive).
   So a pickup runs only when there is work, within one slot of a new handoff.
   Unknown condition or no readable HANDOFFS = not due (fail closed).
+  A HANDOFFS.md without `## Open` / `## Closed` sections is read whole: the
+  STATUS tag decides.
+
+`open-debate <Agent>` = an entry in a `DEBATES.md` under `_commons/` with
+  `**Status:** open` and a `**Turn:**` line naming the agent. `nonempty <path>`
+  (relative to the register) = that file holds something other than nothing,
+  `[]` or `{}`. Conditions combine with `or`.
+
+Wake: `--wake <Agent>` prints `<agent>-handoff-pickup` now, whatever the clock
+or `Last run`, when the task exists, is enabled and its `Only if` holds. At most
+WAKES_PER_DAY (3) wakes per agent per day, counted in state/wakes.json.
+Exit 3 = cap reached, 4 = no pickup task; empty output = nothing to pick up.
 
 `Created:` (date first, note allowed): a slot on a day before it does not count,
 so a new task waits for its first real slot instead of catching up one that
@@ -177,15 +190,23 @@ def agent_dir(base, agent):
     return None
 
 
-def handoff_files(base):
-    """Every readable HANDOFFS.md under `<base>/_commons/` (flat or one folder per scope)."""
+def commons_files(base, name):
+    """Every readable `<name>` under `<base>/_commons/` (flat or one folder per scope)."""
     root = os.path.join(base, "_commons")
-    out = [os.path.join(root, "HANDOFFS.md")]
+    out = [os.path.join(root, name)]
     try:
-        out += [os.path.join(root, d, "HANDOFFS.md") for d in sorted(os.listdir(root))]
+        out += [os.path.join(root, d, name) for d in sorted(os.listdir(root))]
     except OSError:
         pass
     return [p for p in out if os.path.isfile(p)]
+
+
+def handoff_files(base):
+    """Every readable HANDOFFS.md under `<base>/_commons/` (flat or one folder per scope)."""
+    return commons_files(base, "HANDOFFS.md")
+
+
+WAKES_PER_DAY = 3
 
 
 def pending_handoffs(base, agent):
@@ -198,7 +219,7 @@ def pending_handoffs(base, agent):
     out = []
     for text in texts:
         m = re.search(r"^## Open\s*$(.*?)(?=^## Closed|\Z)", text, re.M | re.S)
-        section = m.group(1) if m else ""
+        section = m.group(1) if m else text  # no Open/Closed sections: the STATUS tag decides
         for line in section.splitlines():
             if not line.startswith("## "):
                 continue
@@ -213,14 +234,65 @@ def pending_handoffs(base, agent):
     return out
 
 
+def debate_turns(base, agent):
+    """Titles of open DEBATES.md entries whose `Turn:` names `agent`."""
+    out = []
+    for path in commons_files(base, "DEBATES.md"):
+        text = _read(path) or ""
+        for entry in re.split(r"^## ", text, flags=re.M)[1:]:
+            title = entry.split("\n", 1)[0].strip()
+            status = re.search(r"^(?:- )?\**Status:\**\s*(\w+)", entry, re.M | re.I)
+            turn = re.search(r"^(?:- )?\**Turn:\**\s*([\w-]+)", entry, re.M | re.I)
+            if status and turn and status.group(1).lower() == "open" and turn.group(1).lower() == agent.lower():
+                out.append(title)
+    return out
+
+
 def only_if(cond, base):
-    """Evaluate a task's `Only if:` precondition. Unknown = False (fail closed)."""
-    c = cond.strip().strip("`").split()
-    if len(c) == 2 and c[0] == "open-handoff" and base:
-        p = pending_handoffs(base, c[1])
-        return bool(p)
-    print(f"gate: unknown Only if: {cond!r}", file=sys.stderr)
-    return False
+    """Evaluate a task's `Only if:` precondition; parts joined by `or`. Unknown = False (fail closed)."""
+    parts = [p.strip().strip("`").split() for p in re.split(r"\s+or\s+", cond.strip().strip("`"))]
+    hit = False
+    for c in parts:
+        if len(c) == 2 and c[0] == "open-handoff" and base:
+            hit = hit or bool(pending_handoffs(base, c[1]))
+        elif len(c) == 2 and c[0] == "open-debate" and base:
+            hit = hit or bool(debate_turns(base, c[1]))
+        elif len(c) == 2 and c[0] == "nonempty" and base:  # a JSON list / file with work in it
+            t = (_read(os.path.join(base, c[1])) or "").strip()
+            hit = hit or t not in ("", "[]", "{}")
+        else:
+            print(f"gate: unknown Only if: {cond!r}", file=sys.stderr)
+            return False
+    return hit
+
+
+def wake(text, agent, now, base, wakes_path):
+    """(task_id or "", exit code) for `--wake <agent>`; counts the wake when it names a task."""
+    tid = f"{agent.lower()}-handoff-pickup"
+    block = dict(parse_tasks(text)).get(tid)
+    if block is None:
+        print(f"gate: wake: no task {tid}", file=sys.stderr)
+        return "", 4
+    if not enabled(block):
+        print(f"gate: wake: {tid} is not enabled", file=sys.stderr)
+        return "", 0
+    cond = field(block, "Only if")
+    if cond and not only_if(cond, base):
+        return "", 0
+    try:
+        w = json.load(open(wakes_path))
+    except (OSError, ValueError):
+        w = {}
+    day = now.date().isoformat()
+    w = {day: w.get(day, {})}
+    if w[day].get(agent.lower(), 0) >= WAKES_PER_DAY:
+        print(f"gate: wake: {agent} already woken {WAKES_PER_DAY} times today; the next scheduled pickup takes it", file=sys.stderr)
+        return "", 3
+    w[day][agent.lower()] = w[day].get(agent.lower(), 0) + 1
+    os.makedirs(os.path.dirname(wakes_path), exist_ok=True)
+    with open(wakes_path, "w") as f:
+        json.dump(w, f)
+    return tid, 0
 
 
 def due_tasks(text, now, state=None, cap=None, base=None):
@@ -250,11 +322,13 @@ def due_tasks(text, now, state=None, cap=None, base=None):
 
 
 def main(argv):
-    args, state_path = [], os.environ.get("SCHED_STATE_FILE") or DEFAULT_STATE
+    args, state_path, wake_agent = [], os.environ.get("SCHED_STATE_FILE") or DEFAULT_STATE, None
     i = 0
     while i < len(argv):
         if argv[i] == "--state" and i + 1 < len(argv):
             state_path = argv[i + 1]; i += 2; continue
+        if argv[i] == "--wake" and i + 1 < len(argv):
+            wake_agent = argv[i + 1]; i += 2; continue
         args.append(argv[i]); i += 1
     try:
         text = open(args[0], encoding="utf-8").read()
@@ -264,6 +338,10 @@ def main(argv):
     if len(args) > 1:  # test hook: gate.py <register> <ISO now>
         now = datetime.datetime.fromisoformat(args[1])
     base = os.path.dirname(os.path.abspath(args[0]))
+    if wake_agent:
+        tid, rc = wake(text, wake_agent, now, base, os.path.join(os.path.dirname(state_path), "wakes.json"))
+        print(tid)
+        sys.exit(rc)
     print(" ".join(t for t, _, _ in due_tasks(text, now, load_state(state_path), base=base)))
 
 

@@ -112,6 +112,8 @@ ONLY_IF_CASES = [
     (H_OPEN.replace("[STATUS: open]", "[STATUS: open — Writer to start Mon]"), "", "`open-handoff Writer`", True),  # text after open
     (None, "", "`open-handoff Writer`", False),                                    # no HANDOFFS.md = fail closed
     (H_OPEN, "", "`something-else`", False),                                       # unknown condition = fail closed
+    ("# H\n\n## 2026-11-15 — Planner → Writer — HANDOFF — X   [STATUS: open]\n", "", "`open-handoff Writer`", True),   # no Open/Closed sections
+    ("# H\n\n## 2026-11-15 — Planner → Writer — HANDOFF — X   [STATUS: closed 2026-11-15]\n", "", "`open-handoff Writer`", False),
 ]
 for flat in (False, True):  # multi-domain and single-domain layouts
     for h, inbox, cond, want in ONLY_IF_CASES:
@@ -140,6 +142,53 @@ for sched, created, now, want in CREATED_CASES:
     got = bool(_g.due_tasks(text, nowd, {}))
     if got != want:
         fails += 1; print(f"FAIL  created={created!r} {sched} now={now}: want {want}, got {got}")
-total = len(CASES) + len(CAP_CASES) + 2 * len(ONLY_IF_CASES) + 7 + len(CREATED_CASES)
+# Wake + debates + any scope
+def wake_ws(scope="Personal", handoffs=H_OPEN, debates="", enabled="true", cond="`open-handoff Writer or open-debate Writer`"):
+    base = tempfile.mkdtemp()
+    os.makedirs(os.path.join(base, "_commons", scope))
+    os.makedirs(os.path.join(base, scope, "writer", "memory", "scheduled"))
+    if handoffs is not None:
+        open(os.path.join(base, "_commons", scope, "HANDOFFS.md"), "w").write(handoffs)
+    open(os.path.join(base, "_commons", scope, "DEBATES.md"), "w").write(debates)
+    open(os.path.join(base, scope, "writer", "memory", "scheduled", "inbox.md"), "w").write("")
+    reg = os.path.join(base, "scheduled-tasks.md")
+    open(reg, "w").write(f"# reg\n\n### writer-handoff-pickup\n- **Schedule:** `0 9-19 * * 1-5`\n- **Only if:** {cond}\n- **Enabled:** {enabled}\n- **Last run:** 2026-11-15T16:00:00+08:00\n")
+    return base, reg
+
+def run_wake(base, reg, agent="Writer", now="2026-11-15T22:30:00+08:00"):
+    env = dict(os.environ); env.pop("SCHED_STATE_FILE", None)
+    r = subprocess.run([sys.executable, GATE, reg, "--wake", agent, now, "--state", os.path.join(base, "state", "a.json")],
+                       capture_output=True, text=True, env=env)
+    return r.stdout.strip(), r.returncode
+
+D_OPEN = "# D\n\n## D-001 — who owns the paywall test\n- **Status:** open\n- **Turn:** Writer\n"
+WAKE_CASES = []
+b, r = wake_ws(); WAKE_CASES.append(("open handoff, Sunday night, ran today", run_wake(b, r), ("writer-handoff-pickup", 0)))
+b, r = wake_ws(handoffs=H_OPEN.replace("→ Writer", "→ Builder")); WAKE_CASES.append(("nothing for Writer", run_wake(b, r), ("", 0)))
+b, r = wake_ws(handoffs=None, debates=D_OPEN); WAKE_CASES.append(("debate turn only", run_wake(b, r), ("writer-handoff-pickup", 0)))
+b, r = wake_ws(handoffs="", debates=D_OPEN.replace("Turn:** Writer", "Turn:** Builder")); WAKE_CASES.append(("debate, other's turn", run_wake(b, r), ("", 0)))
+b, r = wake_ws(handoffs="", debates=D_OPEN.replace("open", "decided")); WAKE_CASES.append(("debate decided", run_wake(b, r), ("", 0)))
+b, r = wake_ws(enabled="false"); WAKE_CASES.append(("pickup disabled", run_wake(b, r), ("", 0)))
+b, r = wake_ws(); WAKE_CASES.append(("no pickup task", run_wake(b, r, agent="Zed"), ("", 4)))
+b, r = wake_ws(); [run_wake(b, r) for _ in range(3)]; WAKE_CASES.append(("4th wake same day", run_wake(b, r), ("", 3)))
+b, r = wake_ws(); [run_wake(b, r) for _ in range(3)]; WAKE_CASES.append(("next day resets", run_wake(b, r, now="2026-11-16T08:00:00+08:00"), ("writer-handoff-pickup", 0)))
+b, r = wake_ws(scope="Work"); WAKE_CASES.append(("Work scope", run_wake(b, r), ("writer-handoff-pickup", 0)))
+MASTER = "# D\n\n## Open\n\n## 2026-11-15 — paywall test owner\n**Opened by:** Planner\n**Turn:** Writer\n**Planner:** me\n**Status:** open\n\n## Decided (rolling 30 days)\n\n_(none)_\n"
+b, r = wake_ws(handoffs="", debates=MASTER); WAKE_CASES.append(("master debate format", run_wake(b, r), ("writer-handoff-pickup", 0)))
+b, r = wake_ws(handoffs="", debates=MASTER.replace("**Status:** open", "**Status:** decided (2026-11-15, Sam: Writer)")); WAKE_CASES.append(("master format decided", run_wake(b, r), ("", 0)))
+# single-domain layout: Agents/<agent>/memory/... ; a drafted RETURN in that inbox stops the pickup
+b = tempfile.mkdtemp(); os.makedirs(os.path.join(b, "_commons", "Ops")); os.makedirs(os.path.join(b, "writer", "memory", "scheduled"))
+open(os.path.join(b, "_commons", "Ops", "HANDOFFS.md"), "w").write(H_OPEN)
+open(os.path.join(b, "writer", "memory", "scheduled", "inbox.md"), "w").write("- UNPROCESSED — draft RETURN — Playbook v1")
+WAKE_CASES.append(("single-domain inbox read", (str(_g.pending_handoffs(b, "Writer")), 0), ("[]", 0)))
+for content, want in [(None, False), ("", False), ("[]\n", False), ('[{"q": 1}]', True)]:
+    b = tempfile.mkdtemp(); os.makedirs(os.path.join(b, "v"))
+    if content is not None:
+        open(os.path.join(b, "v", "c.json"), "w").write(content)
+    WAKE_CASES.append((f"nonempty {content!r}", (_g.only_if("`nonempty v/c.json`", b), 0), (want, 0)))
+for name, got, want in WAKE_CASES:
+    if got != want:
+        fails += 1; print(f"FAIL  wake {name}: want {want}, got {got}")
+total = len(CASES) + len(CAP_CASES) + 2 * len(ONLY_IF_CASES) + 7 + len(CREATED_CASES) + len(WAKE_CASES)
 print(f"{total - fails}/{total} passed")
 sys.exit(1 if fails else 0)

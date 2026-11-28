@@ -76,7 +76,7 @@ style: |
 
 ### Entity Theme CSS (default — any deck for an entity)
 
-Source of truth: `Instructions/Design_System/<entity>/theme.css` (relative to the vault root). **Read it and copy values from it — never hand-type brand hex codes or fonts.** Into the `style:` block, in this order:
+Source of truth: `Instructions/Design_System/<entity>/theme.css` **relative to the vault this session runs in** (how-to and build tool: `design-system/` in this skill). **If that entity's folder isn't in this vault, stop and say so — never fall back to another theme.** **Read it and copy values from it — never hand-type brand hex codes or fonts.** Into the `style:` block, in this order:
 
 1. The `@import url("https://fonts.googleapis.com/…")` line at the top of `theme.css` (must be first).
 2. Light deck → the `:root { … }` variable block. Dark deck → the `:root { … }` block, then the `[data-theme="dark"] { … }` block's variables pasted as a second `:root { … }` (Marp has no `data-theme` attribute, so the dark values override directly).

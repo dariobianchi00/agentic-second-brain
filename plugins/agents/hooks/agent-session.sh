@@ -80,6 +80,14 @@ main() {
   cwd="$(get cwd)"
   [ -n "$session" ] || return 0
   [ -n "$cwd" ] || cwd="$PWD"
+  # The session's cwd follows the agent's own `cd`s (e.g. into Agents/<scope>/<agent>/),
+  # so the workspace is cwd or the nearest parent holding agents/CONVENTIONS.md.
+  ws="$cwd"
+  while [ ! -f "$ws/agents/CONVENTIONS.md" ] && [ ! -f "$ws/Agents/CONVENTIONS.md" ]; do
+    [ "$ws" != "/" ] && [ -n "$ws" ] || { ws=""; break; }
+    ws=$(dirname "$ws")
+  done
+  [ -z "$ws" ] || cwd="$ws"
 
   adir="$cwd/agents"
   [ -f "$adir/CONVENTIONS.md" ] || adir="$cwd/Agents"
